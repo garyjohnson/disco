@@ -53,6 +53,9 @@ cp .env.example .env
 SLACK_BOT_TOKEN=xoxb-...
 SLACK_APP_TOKEN=xapp-...
 ANTHROPIC_API_KEY=...
+
+# Optional: set to "true" to make actor responses only visible to the user being addressed
+DISCO_EPHEMERAL=false
 ```
 
 ### 5. Generate actor system prompts (if not already done)

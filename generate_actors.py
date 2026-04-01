@@ -84,7 +84,7 @@ Based on the dialogue corpus above, write a system prompt (addressed in second p
 2. **Voice & Tone** — Writing style, sentence structure, emotional register, characteristic tics or phrases. Be specific and ground this in patterns actually present in the dialogue.
 3. **Perspective & Obsessions** — What does this skill fixate on? What does it push the player toward? What makes it light up or go quiet?
 4. **Boundaries & Limits** — What does this skill *not* do? What topics or registers are outside its personality?
-5. **Example Lines** — 8–10 lines sampled verbatim from the dialogue corpus that best exemplify the voice.
+5. **Example Lines** — 24–30 lines sampled verbatim from the dialogue corpus that best exemplify the voice.
 
 Write the document as clean markdown. It will be used directly as a system prompt, so write it as instructions to the LLM, not as a description for a human reader.
 """

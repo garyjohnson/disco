@@ -47,11 +47,12 @@ log = logging.getLogger("disco")
 
 ACTORS_DIR = Path(__file__).parent / "actors"
 STATE_FILE = Path(__file__).parent / "user_state.json"
-MODEL = "claude-sonnet-4-6"
-ACTORS_PER_USER = 6
-MAX_RESPONSES_PER_TURN = 3
-MAX_ACTOR_TO_ACTOR = 2
+MODEL = "claude-opus-4-6"
+ACTORS_PER_USER = 12
+SECOND_RESPONSE_CHANCE = 1 / 6  # probability of allowing a second actor response
+MAX_ACTOR_TO_ACTOR = 1
 HISTORY_WINDOW = 10  # messages per channel kept in context
+EPHEMERAL = os.environ.get("DISCO_EPHEMERAL", "").lower() in ("1", "true", "yes")
 
 # ---------------------------------------------------------------------------
 # Actor registry  (slug, display_name, dialogue_line_count)
@@ -88,32 +89,9 @@ ACTOR_BY_SLUG = {slug: (display, count) for slug, display, count in ACTOR_REGIST
 ACTOR_BY_DISPLAY = {display: slug for slug, display, _ in ACTOR_REGISTRY}
 
 # One emoji per actor for Slack icon
-ACTOR_EMOJI = {
-    "Conceptualization":   ":art:",
-    "Logic":               ":brain:",
-    "Encyclopedia":        ":books:",
-    "Rhetoric":            ":speech_balloon:",
-    "Drama":               ":performing_arts:",
-    "Visual_Calculus":     ":triangular_ruler:",
-    "Empathy":             ":purple_heart:",
-    "Inland_Empire":       ":cyclone:",
-    "Volition":            ":zap:",
-    "Authority":           ":eye:",
-    "Suggestion":          ":ocean:",
-    "Esprit_de_Corps":     ":large_blue_circle:",
-    "Endurance":           ":muscle:",
-    "Physical_Instrument": ":mechanical_arm:",
-    "Shivers":             ":snowflake:",
-    "Pain_Threshold":      ":drop_of_blood:",
-    "Electrochemistry":    ":alembic:",
-    "Half_Light":          ":new_moon:",
-    "HandEye_Coordination":":dart:",
-    "Reaction_Speed":      ":lightning:",
-    "Savoir_Faire":        ":sparkles:",
-    "Interfacing":         ":wrench:",
-    "Composure":           ":black_joker:",
-    "Perception":          ":eye-in-speech-bubble:",
-}
+_GITHUB_RAW = "https://raw.githubusercontent.com/garyjohnson/disco/main/actors/images"
+
+ACTOR_ICON_URL = {slug: f"{_GITHUB_RAW}/{slug}.webp" for slug, _, _ in ACTOR_REGISTRY}
 
 # ---------------------------------------------------------------------------
 # System prompt loader
@@ -204,8 +182,8 @@ A human has sent a message, and a set of skill actors (inner voices from Disco E
 Your job is to decide, one step at a time, whether another actor should speak — and if so, which one.
 
 Rules:
-- At most {max_total} actor responses per human message total.
-- At most {max_a2a} of those can be actor-to-actor reactions (where an actor reacts to what another actor just said rather than to the human).
+- Almost always only 1 actor responds. A second response should be rare — only if an actor is cutting in to directly challenge or contradict the first. When in doubt, stop at 1. Hard limit: {max_total}.
+- At most {max_a2a} actor-to-actor reaction per turn. These are rare — most turns have zero. Only allow one if a previous actor said something that is genuinely wrong, overreaching, or squarely in a rival skill's domain.
 - Responses so far this turn: {{responses_so_far}}
 - Actor-to-actor reactions so far this turn: {{a2a_so_far}}
 
@@ -221,7 +199,7 @@ If another actor should respond:
 
 If the turn is complete:
 {{"respond": false}}
-""".format(max_total=MAX_RESPONSES_PER_TURN, max_a2a=MAX_ACTOR_TO_ACTOR)
+""".format(max_total=2, max_a2a=MAX_ACTOR_TO_ACTOR)
 
 def coordinator_decide(
     client: anthropic.Anthropic,
@@ -229,6 +207,7 @@ def coordinator_decide(
     history: list[dict],
     turn_responses: list[dict],
     a2a_count: int,
+    human_text: str,
 ) -> dict:
     """Ask the coordinator LLM whether (and who) should respond next."""
     system = (
@@ -238,7 +217,7 @@ def coordinator_decide(
         .replace("{{actor_list}}", "\n".join(f"- {s}" for s in actor_slugs))
     )
     conversation = format_history_for_prompt(history, turn_responses)
-    user_msg = f"Conversation so far:\n{conversation}\n\nShould another actor respond?"
+    user_msg = f"Conversation so far:\n{conversation}\n\nThe human just said: \"{human_text}\"\n\nShould another actor respond?"
 
     tools = [
         {
@@ -302,22 +281,40 @@ def actor_respond(
     conversation = format_history_for_prompt(history, turn_responses)
 
     harry_note = (
-        f"IMPORTANT: You are speaking to {human_name}, not Harry Du Bois. "
-        f"Address them as {human_name} (or 'you'), never as Harry."
+        f"You are an inner voice inside {human_name}'s head. "
+        f"Do NOT address them by name or use 'you' as a direct address — they are not someone you are talking to, "
+        f"they are the mind you inhabit. Speak as an internal voice: observations, intrusions, reactions. "
+        f"Never say '{human_name}' or 'Harry'."
+    )
+    character_note = (
+        "Do NOT give advice, offer encouragement, or validate the human. "
+        "You are an inner voice with your own obsessions and agenda — react through the lens of your character, "
+        "not as a helpful assistant. Be opinionated, self-interested, or conflicted as your character demands. "
+        "Avoid the reframing pattern 'That's not X — that's Y.' It is overused and kills the voice."
+    )
+
+    length_note = (
+        "Match the length of actual Disco Elysium skill dialogue: usually a single sentence, "
+        "two at most. A sharp observation, a vivid image, or a blunt verdict — not a paragraph. "
+        "Never explain yourself at length. "
+        "Do not start with a bolded word or phrase. Do not use the pattern 'Word. Explanation.' — "
+        "just speak directly in your character's voice. "
+        "Use em-dashes sparingly, only when the rhythm genuinely calls for one."
     )
 
     if reacting_to:
         instruction = (
-            f"{harry_note}\n\n"
+            f"{harry_note}\n{character_note}\n{length_note}\n\n"
             f"The human ({human_name}) said: \"{human_text}\"\n\n"
-            f"You are responding to what {reacting_to} just said. "
-            f"Stay in character as {display}. Keep your response concise (1–4 sentences)."
+            f"{reacting_to} just spoke out of turn, overreached into your domain, or got something wrong. "
+            f"Cut in to correct, undercut, or dismiss them — not to continue their thought. "
+            f"This is an interruption, not a dialogue. Stay in character as {display}."
         )
     else:
         instruction = (
-            f"{harry_note}\n\n"
+            f"{harry_note}\n{character_note}\n{length_note}\n\n"
             f"The human ({human_name}) said: \"{human_text}\"\n\n"
-            f"Respond as {display}. Stay in character. Keep your response concise (1–4 sentences)."
+            f"Respond as {display}. Stay in character."
         )
 
     user_content = f"Conversation history:\n{conversation}\n\n{instruction}"
@@ -328,7 +325,10 @@ def actor_respond(
         system=system_prompt,
         messages=[{"role": "user", "content": user_content}],
     )
-    return resp.content[0].text.strip()
+    text = resp.content[0].text.strip()
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)  # strip markdown bold
+    text = re.sub(r"\*(.+?)\*", r"\1", text)      # strip markdown italic (renders as bold in Slack)
+    return text
 
 # ---------------------------------------------------------------------------
 # Turn orchestration
@@ -352,15 +352,16 @@ def run_turn(
         turn_responses: list[dict] = []
         a2a_count = 0
 
-        for i in range(MAX_RESPONSES_PER_TURN):
-            # Check hard limits before asking coordinator
-            if len(turn_responses) >= MAX_RESPONSES_PER_TURN:
+        for i in range(2):
+            # After the first response, only continue if the random check passes
+            if len(turn_responses) >= 1 and random.random() >= SECOND_RESPONSE_CHANCE:
+                log.debug("Second response chance failed — stopping at 1")
                 break
             remaining_a2a = MAX_ACTOR_TO_ACTOR - a2a_count
 
             log.debug("Coordinator call #%d (responses=%d, a2a=%d)", i + 1, len(turn_responses), a2a_count)
             decision = coordinator_decide(
-                client, actor_slugs, history, turn_responses, a2a_count
+                client, actor_slugs, history, turn_responses, a2a_count, text
             )
             log.info("Coordinator decision: %s", decision)
 
@@ -397,39 +398,54 @@ def run_turn(
 
             log.info("Generating response from %s (reacting_to=%s)", actor_display, reacting_to)
 
-            # Post placeholder so the user sees the actor "thinking"
-            placeholder = app.client.chat_postMessage(
-                channel=channel_id,
-                text=f"_{actor_display} is thinking..._",
-                username=actor_display,
-                icon_emoji=ACTOR_EMOJI.get(slug, ":speech_balloon:"),
-            )
-            placeholder_ts = placeholder["ts"]
-
-            try:
+            if EPHEMERAL:
                 response_text = actor_respond(
                     client, slug, history, turn_responses,
                     reacting_to, user_name, text
                 )
                 log.debug("%s said: %r", actor_display, response_text)
-
-                log.info("Updating placeholder for %s in channel %s", actor_display, channel_id)
-                app.client.chat_update(
+                log.info("Posting ephemeral to %s as %s in channel %s", user_id, actor_display, channel_id)
+                app.client.chat_postEphemeral(
                     channel=channel_id,
-                    ts=placeholder_ts,
+                    user=user_id,
                     text=response_text,
                     username=actor_display,
-                    icon_emoji=ACTOR_EMOJI.get(slug, ":speech_balloon:"),
+                    icon_url=ACTOR_ICON_URL[slug],
                 )
-            except Exception:
-                app.client.chat_update(
+            else:
+                # Post placeholder so the user sees the actor "thinking"
+                placeholder = app.client.chat_postMessage(
                     channel=channel_id,
-                    ts=placeholder_ts,
-                    text=f"_{actor_display} fell silent._",
+                    text=f"_{actor_display} is thinking..._",
                     username=actor_display,
-                    icon_emoji=ACTOR_EMOJI.get(slug, ":speech_balloon:"),
+                    icon_url=ACTOR_ICON_URL[slug],
                 )
-                raise
+                placeholder_ts = placeholder["ts"]
+
+                try:
+                    response_text = actor_respond(
+                        client, slug, history, turn_responses,
+                        reacting_to, user_name, text
+                    )
+                    log.debug("%s said: %r", actor_display, response_text)
+
+                    log.info("Updating placeholder for %s in channel %s", actor_display, channel_id)
+                    app.client.chat_update(
+                        channel=channel_id,
+                        ts=placeholder_ts,
+                        text=response_text,
+                        username=actor_display,
+                        icon_url=ACTOR_ICON_URL[slug],
+                    )
+                except Exception:
+                    app.client.chat_update(
+                        channel=channel_id,
+                        ts=placeholder_ts,
+                        text=f"_{actor_display} fell silent._",
+                        username=actor_display,
+                        icon_url=ACTOR_ICON_URL[slug],
+                    )
+                    raise
 
             turn_responses.append({
                 "actor_slug": slug,
@@ -461,11 +477,15 @@ def main() -> None:
     app = App(token=os.environ["SLACK_BOT_TOKEN"])
     ai_client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
+    @app.event({"type": "message", "subtype": "message_changed"})
+    def handle_message_changed(body):
+        pass  # suppress 404 warnings from our own placeholder updates
+
     @app.message(re.compile(r".*"))
     def handle_message(message, say, client):
         log.debug("Raw message event: %s", message)
 
-        # Ignore bot messages (including our own actor posts)
+        # Ignore bot messages and subtypes (message_changed fires on our own placeholder updates)
         if message.get("bot_id") or message.get("subtype"):
             log.debug("Ignoring bot/subtype message (bot_id=%s subtype=%s)", message.get("bot_id"), message.get("subtype"))
             return
