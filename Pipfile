@@ -1,0 +1,15 @@
+[[source]]
+url = "https://pypi.org/simple"
+verify_ssl = true
+name = "pypi"
+
+[packages]
+anthropic = "*"
+slack-bolt = "*"
+python-dotenv = "*"
+exceptiongroup = "*"
+
+[dev-packages]
+
+[requires]
+python_version = "3.10"

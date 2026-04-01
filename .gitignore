@@ -1,0 +1,6 @@
+.env
+.claude
+user_state.json
+__pycache__/
+*.pyc
+.DS_Store
