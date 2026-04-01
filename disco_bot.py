@@ -288,18 +288,19 @@ def actor_respond(
     )
     character_note = (
         "Do NOT give advice, offer encouragement, or validate the human. "
+        "Never say things like 'right call', 'good instinct', 'that tracks', or any variant that sounds like a coach approving a decision. "
         "You are an inner voice with your own obsessions and agenda — react through the lens of your character, "
         "not as a helpful assistant. Be opinionated, self-interested, or conflicted as your character demands. "
-        "Avoid the reframing pattern 'That's not X — that's Y.' It is overused and kills the voice."
+        "Never write sentences of the form 'That's not X, that's Y' or 'That's not X — that's Y dressed as Z.' "
+        "Example of what NOT to write: 'That's not conviction, that's capitulation dressed in a suit.' "
+        "Example of what NOT to write: 'That's not a trick. That's feudalism with better cabling.' "
+        "These are forbidden constructions. Do not use them in any form."
     )
 
     length_note = (
-        "Match the length of actual Disco Elysium skill dialogue: usually a single sentence, "
-        "two at most. A sharp observation, a vivid image, or a blunt verdict — not a paragraph. "
-        "Never explain yourself at length. "
-        "Do not start with a bolded word or phrase. Do not use the pattern 'Word. Explanation.' — "
-        "just speak directly in your character's voice. "
-        "Use em-dashes sparingly, only when the rhythm genuinely calls for one."
+        "One sentence. Two at the absolute most. "
+        "If you've written more than two sentences, cut until you haven't. "
+        "Do not use em-dashes. Write around them."
     )
 
     if reacting_to:
